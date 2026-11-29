@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0c1929">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GeoView">
+  <title>GeoView</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="contenedor">
+    <header class="encabezado">
+      <div class="marca">
+        <svg class="icono" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.25 7 13 7 13s7-7.75 7-13a7 7 0 0 0-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"></path>
+        </svg>
+        <h1>GeoView</h1>
+      </div>
+      <button id="boton-instalar" class="boton-instalar" type="button" hidden>Instalar</button>
+    </header>
+
+    <main>
+      <section class="tarjeta" id="tarjeta-estado" data-estado="inicial">
+        <p class="etiqueta">Estado</p>
+        <h2 id="estado-titulo">Ubicación no solicitada</h2>
+        <p id="estado-mensaje">Pulsa el botón para adjuntar tu ubicación al reporte técnico.</p>
+        <button id="boton-adjuntar" class="boton boton-principal" type="button">Adjuntar mi ubicación</button>
+      </section>
+
+      <button id="boton-manual" class="boton boton-secundario" type="button">Seleccionar zona manualmente</button>
+
+      <section class="tarjeta" id="tarjeta-consentimiento" hidden>
+        <h2>Compartir ubicación</h2>
+        <p>Necesitamos tu ubicación aproximada para adjuntar las coordenadas al reporte técnico. Tu ubicación se mostrará únicamente en esta aplicación y no se enviará a servidores externos.</p>
+        <button id="boton-compartir" class="boton boton-principal" type="button">Compartir mi ubicación</button>
+        <button id="boton-cancelar" class="boton boton-secundario" type="button">Cancelar</button>
+      </section>
+
+      <section class="tarjeta" id="tarjeta-resultado" hidden>
+        <h2>Datos de la ubicación</h2>
+        <div id="bloque-coordenadas">
+          <div class="fila"><span>Latitud</span><strong id="valor-latitud"></strong></div>
+          <div class="fila"><span>Longitud</span><strong id="valor-longitud"></strong></div>
+          <div class="fila"><span>Precisión</span><strong id="valor-precision"></strong></div>
+          <div class="fila"><span>Fecha y hora</span><strong id="valor-fecha"></strong></div>
+          <p id="indicador-calidad" class="indicador"><span class="punto"></span><span id="texto-calidad"></span></p>
+          <p class="aclaracion">Esta clasificación es una estimación a partir de la precisión en metros. No identifica si la lectura proviene de GPS, Wi-Fi o IP.</p>
+        </div>
+        <div id="bloque-manual" hidden>
+          <div class="fila"><span>Zona</span><strong id="valor-zona"></strong></div>
+          <p class="indicador manual"><span class="punto"></span><span>Ubicación seleccionada manualmente</span></p>
+        </div>
+      </section>
+
+      <section class="tarjeta" id="tarjeta-manual" hidden>
+        <h2>Selección manual</h2>
+        <form id="formulario-zona">
+          <label class="etiqueta" for="selector-zona">Zona</label>
+          <select id="selector-zona" class="selector">
+            <option value="">Selecciona una zona</option>
+            <option>Cuernavaca</option>
+            <option>Jiutepec</option>
+            <option>Temixco</option>
+            <option>Emiliano Zapata</option>
+            <option>Xochitepec</option>
+            <option>Yautepec</option>
+            <option value="otra">Otra zona</option>
+          </select>
+          <div id="grupo-otra" hidden>
+            <label class="etiqueta" for="campo-otra">Nombre de la zona</label>
+            <input id="campo-otra" class="campo" type="text" maxlength="80">
+          </div>
+          <p id="aviso-zona" class="aviso" hidden></p>
+          <button id="boton-confirmar" class="boton boton-principal" type="submit">Confirmar zona</button>
+        </form>
+      </section>
+
+      <section class="tarjeta aviso-ios" id="aviso-ios" hidden>
+        <p>Para instalar en iPhone, pulsa el icono Compartir y selecciona Agregar a inicio.</p>
+      </section>
+
+      <p class="nota">Los datos de ubicación se muestran solo en este dispositivo y no se envían a servidores externos.</p>
+    </main>
+  </div>
+  <script src="./geo-helper.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
