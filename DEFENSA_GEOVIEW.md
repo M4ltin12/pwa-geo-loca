@@ -90,18 +90,18 @@ Los archivos propios son `index.html`, `styles.css`, `app.js`, `geo-helper.js`, 
 flowchart TB
   Usuario[Usuario]
   Nav[Navegador]
-  HTML[index.html]
-  CSS[styles.css]
-  App[app.js]
-  Helper[geo-helper.js]
+  HTML["index.html"]
+  CSS["styles.css"]
+  App["app.js"]
+  Helper["geo-helper.js"]
   Perm[Permissions API]
   Geo[Geolocation API]
   SO[Sistema operativo]
   Prov[Proveedor de ubicación]
   Fuentes[GPS GNSS Wi-Fi celular o IP]
-  SW[sw.js]
+  SW["sw.js"]
   Cache[Cache Storage]
-  Man[manifest.json]
+  Man["manifest.json"]
   Host[Servidor local o GitHub Pages]
 
   Usuario --> Nav
@@ -155,30 +155,29 @@ Abrir GeoView descarga archivos y prepara listeners. En esa fase nadie llama a `
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant S as Servidor local o GitHub Pages
-  participant N as Navegador
-  participant HTML as index.html
-  participant CSS as styles.css
-  participant G as geo-helper.js
-  participant A as app.js
-  participant M as manifest.json
-  participant SW as sw.js
+  actor U as "Usuario"
+  participant S as "Servidor local o GitHub Pages"
+  participant N as "Navegador"
+  participant HTML as "index.html"
+  participant CSS as "styles.css"
+  participant G as "geo-helper.js"
+  participant A as "app.js"
+  participant M as "manifest.json"
+  participant SW as "sw.js"
   U->>S: GET de la página
-  S-->>N: index.html
+  S-->>N: entrega la pagina
   N->>HTML: construye el DOM
-  par Recursos enlazados
-    N->>CSS: GET styles.css
-    N->>M: GET manifest.json
-  end
+  Note over N: CSS y el manifest pueden descargarse en paralelo
+  N->>CSS: descarga la hoja de estilo
+  N->>M: descarga el manifest
   N->>G: ejecuta script bloqueante
   Note over G: declara tres funciones y no las llama
   N->>A: ejecuta script bloqueante
   A->>HTML: mostrarEstado inicial
   A->>HTML: prepara listeners
-  A->>N: navigator.serviceWorker.register ./sw.js
-  N->>SW: descarga sw.js
-  SW->>S: cache.addAll durante install
+  A->>N: registra el service worker
+  N->>SW: descarga el archivo sw
+  SW->>S: guarda la lista de archivos durante install
   Note over A,G: getCurrentPosition no se llama
 ```
 
@@ -318,12 +317,12 @@ Esa llamada no existe en GeoView. Sirve para entender la reutilización: el help
 ```mermaid
 sequenceDiagram
   autonumber
-  participant A as app.js
-  participant G as geo-helper.js
-  participant API as APIs del navegador
-  participant D as DOM
+  participant A as "app.js"
+  participant G as "geo-helper.js"
+  participant API as "APIs del navegador"
+  participant D as "DOM"
   A->>G: consultarEstadoPermisoGeo
-  G->>API: permissions.query
+  G->>API: consulta el permiso
   API-->>G: state
   G-->>A: granted denied o prompt
   A->>D: muestra u oculta tarjetas
@@ -427,12 +426,12 @@ La aplicación podría funcionar, pero la práctica pide el helper reusable. Mez
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant D as boton-adjuntar
-  participant A as app.js
-  participant G as geo-helper.js
-  participant P as navigator.permissions
-  participant N as Navegador
+  actor U as "Usuario"
+  participant D as "boton-adjuntar"
+  participant A as "app.js"
+  participant G as "geo-helper.js"
+  participant P as "navigator.permissions"
+  participant N as "Navegador"
   U->>D: clic
   D->>A: listener click línea 206
   alt solicitando es true
@@ -440,13 +439,13 @@ sequenceDiagram
   else puede consultar
     A->>G: consultarEstadoPermisoGeo
     alt no existe permissions
-      G-->>A: Promise.resolve prompt
+      G-->>A: promesa ya resuelta con prompt
     else query disponible
       G->>P: query name geolocation
       P->>N: lee el permiso guardado
       N-->>P: state
       P-->>G: resultado
-      G-->>A: resultado.state
+      G-->>A: devuelve el estado
     else query rechaza
       G-->>A: catch devuelve prompt
     end
@@ -583,11 +582,11 @@ Hay tres permisos distintos que conviene no mezclar:
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant A as app.js
-  participant G as geo-helper.js
-  participant N as Navegador
-  participant SO as Proveedor
+  actor U as "Usuario"
+  participant A as "app.js"
+  participant G as "geo-helper.js"
+  participant N as "Navegador"
+  participant SO as "Proveedor"
   U->>A: clic Adjuntar
   A->>G: consultarEstadoPermisoGeo
   G-->>A: granted
@@ -620,11 +619,11 @@ En este camino, `pedirUbicacion()` corre dentro de `.then`, cuando el clic origi
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant A as app.js
-  participant G as geo-helper.js
-  participant D as DOM
-  participant N as Navegador
+  actor U as "Usuario"
+  participant A as "app.js"
+  participant G as "geo-helper.js"
+  participant D as "DOM"
+  participant N as "Navegador"
   U->>A: primer clic Adjuntar
   A->>G: consultarEstadoPermisoGeo
   G-->>A: prompt
@@ -665,11 +664,11 @@ Recorrido: Ctrl + F `boton-compartir` en `index.html` línea 42, luego en `app.j
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant A as app.js
-  participant G as geo-helper.js
-  participant P as Permissions API
-  participant D as DOM
+  actor U as "Usuario"
+  participant A as "app.js"
+  participant G as "geo-helper.js"
+  participant P as "Permissions API"
+  participant D as "DOM"
   U->>A: clic Adjuntar
   A->>G: consultarEstadoPermisoGeo
   G->>P: query
@@ -742,19 +741,19 @@ Este capítulo sigue una lectura exitosa desde el clic de confirmación hasta el
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant D as DOM
-  participant A as app.js
-  participant G as geo-helper.js
-  participant P as Promise
-  participant Geo as getCurrentPosition
-  participant N as Navegador
-  participant SO as Proveedor
+  actor U as "Usuario"
+  participant D as "DOM"
+  participant A as "app.js"
+  participant G as "geo-helper.js"
+  participant P as "Promise"
+  participant Geo as "getCurrentPosition"
+  participant N as "Navegador"
+  participant SO as "Proveedor"
   U->>D: clic Compartir o Adjuntar si ya era granted
   D->>A: pedirUbicacion
   A->>A: opcionesParaEsteEquipo
   A->>G: obtenerUbicacionActual objeto
-  G->>G: Object.assign
+  G->>G: mezcla las opciones
   G->>P: new Promise executor
   P-->>A: promesa pending
   A->>A: registra then y catch
@@ -972,11 +971,11 @@ Una promesa es un objeto que hoy está pendiente y mañana queda cumplido o rech
 ```mermaid
 sequenceDiagram
   autonumber
-  participant A as app.js
-  participant G as obtenerUbicacionActual
-  participant P as Promise
-  participant Geo as getCurrentPosition
-  participant N as Navegador
+  participant A as "app.js"
+  participant G as "obtenerUbicacionActual"
+  participant P as "Promise"
+  participant Geo as "getCurrentPosition"
+  participant N as "Navegador"
   A->>G: llamada sincrona
   G->>P: new Promise
   Note over P: el executor corre ya
@@ -1070,12 +1069,12 @@ Si la promesa permanece pending, no hay segundo intento automático. `solicitand
 ```mermaid
 sequenceDiagram
   autonumber
-  participant A as opcionesParaEsteEquipo
-  participant G as obtenerUbicacionActual
-  participant O as objeto opciones
-  participant API as getCurrentPosition
+  participant A as "opcionesParaEsteEquipo"
+  participant G as "obtenerUbicacionActual"
+  participant O as "objeto opciones"
+  participant API as "getCurrentPosition"
   A-->>G: objeto personalizado o vacio
-  G->>O: Object.assign base mas personalizado
+  G->>O: mezcla la base y las opciones
   O-->>API: tercer argumento
   Note over API: el navegador interpreta el tiempo y la preferencia
 ```
@@ -1240,15 +1239,15 @@ La frase “Precisión GPS Alta” es la etiqueta pedida por la práctica cuando
 ```mermaid
 sequenceDiagram
   autonumber
-  participant SO as Proveedor
-  participant N as Navegador
-  participant G as geo-helper.js
-  participant A as app.js
-  participant CSS as styles.css
-  participant D as DOM
+  participant SO as "Proveedor"
+  participant N as "Navegador"
+  participant G as "geo-helper.js"
+  participant A as "app.js"
+  participant CSS as "styles.css"
+  participant D as "DOM"
   SO-->>N: accuracy en metros
-  N->>G: posicion.coords.accuracy
-  G->>G: Math.round
+  N->>G: entrega accuracy
+  G->>G: redondea los metros
   G->>A: resolve precisionMetros
   A->>A: clasificarPrecision
   alt metros menor que 30
@@ -1349,17 +1348,17 @@ El navegador no entrega el texto en español. Entrega un `GeolocationPositionErr
 ```mermaid
 sequenceDiagram
   autonumber
-  participant API as Geolocation API
-  participant G as geo-helper.js
-  participant T as traducirErrorGeolocalizacion
-  participant A as app.js
-  participant D as DOM
+  participant API as "Geolocation API"
+  participant G as "geo-helper.js"
+  participant T as "traducirErrorGeolocalizacion"
+  participant A as "app.js"
+  participant D as "DOM"
   API->>G: callback de error con code
   G->>T: traducirErrorGeolocalizacion error
   T-->>G: string
   G->>G: reject new Error string
   G-->>A: catch error
-  A->>D: estado error y error.message
+  A->>D: muestra el mensaje de error
   A->>D: mostrarSelectorManual
   A->>D: bloquearLectura false
 ```
@@ -1440,11 +1439,11 @@ TIMEOUT significa que pasaron 8000 ms sin una posición nueva aceptable y sin ot
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant A as app.js
-  participant G as geo-helper.js
-  participant N as Navegador
-  participant SO as Proveedor
+  actor U as "Usuario"
+  participant A as "app.js"
+  participant G as "geo-helper.js"
+  participant N as "Navegador"
+  participant SO as "Proveedor"
   U->>A: confirma la lectura
   A->>G: obtenerUbicacionActual
   G->>N: getCurrentPosition con timeout 8000
@@ -1531,9 +1530,9 @@ Fallback significa un camino de reserva. En GeoView es elegir una zona sin coord
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant A as app.js
-  participant D as tarjeta-manual
+  actor U as "Usuario"
+  participant A as "app.js"
+  participant D as "tarjeta-manual"
   alt Permiso ya denied
     A->>A: mostrarPermisoDenegado
     A->>D: hidden false
@@ -1568,10 +1567,10 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant F as formulario-zona
-  participant A as confirmarZona
-  participant D as DOM
+  actor U as "Usuario"
+  participant F as "formulario-zona"
+  participant A as "confirmarZona"
+  participant D as "DOM"
   U->>F: elige option y pulsa Confirmar zona
   F->>A: submit con preventDefault
   alt valor vacio
@@ -1647,9 +1646,9 @@ Asignar una latitud fija a Cuernavaca haría pasar un nombre por una lectura. El
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant A as app.js
-  participant G as geo-helper.js
+  actor U as "Usuario"
+  participant A as "app.js"
+  participant G as "geo-helper.js"
   U->>A: primer clic que llega a pedirUbicacion
   A->>A: solicitando true y turno 1
   A->>G: obtenerUbicacionActual
@@ -1718,10 +1717,10 @@ Sin la línea 148, dos clics muy seguidos, antes de que la primera línea ponga 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant A as app.js
-  participant G as geo-helper.js
-  participant API as getCurrentPosition
-  participant N as Navegador
+  participant A as "app.js"
+  participant G as "geo-helper.js"
+  participant API as "getCurrentPosition"
+  participant N as "Navegador"
   A->>G: una llamada
   G->>API: registra dos callbacks
   N-->>G: un exito o un error
@@ -1731,14 +1730,13 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   autonumber
-  participant X as Codigo que no existe en GeoView
-  participant API as watchPosition
-  participant N as Navegador
+  participant X as "Codigo que no existe en GeoView"
+  participant API as "watchPosition"
+  participant N as "Navegador"
   X->>API: registra callbacks
   API-->>X: devuelve un id numerico
-  loop mientras no se llame clearWatch
-    N-->>X: otro callback de exito o error
-  end
+  Note over N,X: el aviso se repite hasta clearWatch
+  N-->>X: otro callback de exito o error
   X->>API: clearWatch id
 ```
 
@@ -1810,20 +1808,20 @@ El Service Worker es un script que el navegador ejecuta aparte de la página. Pu
 ```mermaid
 sequenceDiagram
   autonumber
-  participant A as app.js
-  participant N as Navegador
-  participant SW as sw.js
-  participant C as Cache Storage
-  participant Red as Red
-  A->>N: register ./sw.js
-  N->>Red: descarga sw.js
+  participant A as "app.js"
+  participant N as "Navegador"
+  participant SW as "sw.js"
+  participant C as "Cache Storage"
+  participant Red as "Red"
+  A->>N: registra el archivo sw
+  N->>Red: descarga el archivo sw
   N->>SW: dispara install
-  SW->>C: caches.open geoview-v1
-  SW->>Red: cache.addAll
+  SW->>C: abre la cache geoview-v1
+  SW->>Red: guarda la lista de archivos
   SW->>N: skipWaiting
   N->>SW: dispara activate
-  SW->>C: caches.keys y delete de geoview antiguas
-  SW->>N: clients.claim
+  SW->>C: borra caches geoview anteriores
+  SW->>N: el worker toma el control de la pagina
 ```
 
 ## C. Correspondencia
@@ -1879,12 +1877,12 @@ La estrategia implementada es cache-first para peticiones GET del mismo origen: 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant N as Navegador
-  participant SW as fetch de sw.js
-  participant C as Cache Storage geoview-v1
-  participant Red as GitHub Pages o servidor local
+  participant N as "Navegador"
+  participant SW as "fetch de sw.js"
+  participant C as "Cache Storage geoview-v1"
+  participant Red as "GitHub Pages o servidor local"
   N->>SW: fetch GET mismo origen
-  SW->>C: caches.match
+  SW->>C: busca en la cache
   alt esta en cache
     C-->>N: Response guardada
   else no esta
@@ -1892,7 +1890,7 @@ sequenceDiagram
     alt hay red
       Red-->>N: Response de red
     else navegacion
-      SW->>C: match index.html
+      SW->>C: busca la pagina principal
       C-->>N: index si existe
     else otro recurso
       SW-->>N: Response 504
@@ -2019,15 +2017,15 @@ GitHub Pages sirve por HTTPS, así que `isSecureContext` es verdadero. `http://l
 ```mermaid
 sequenceDiagram
   autonumber
-  participant N as Chrome
-  participant A as app.js
-  participant D as boton-instalar
-  participant U as Usuario
+  participant N as "Chrome"
+  participant A as "app.js"
+  participant D as "boton-instalar"
+  participant U as "Usuario"
   N->>A: beforeinstallprompt
   A->>A: preventDefault y guarda eventoPendiente
   A->>D: hidden false
   U->>D: clic
-  D->>N: eventoPendiente.prompt
+  D->>N: abre el dialogo de instalacion
   N-->>A: userChoice
   A->>D: hidden true
   N->>A: appinstalled
@@ -2041,10 +2039,10 @@ El código está en `app.js` 269-306. `eventoPendiente` nace en `null` dentro de
 ```mermaid
 sequenceDiagram
   autonumber
-  participant A as app.js
-  participant D as aviso-ios
-  participant U as Usuario
-  participant S as Safari
+  participant A as "app.js"
+  participant D as "aviso-ios"
+  participant U as "Usuario"
+  participant S as "Safari"
   A->>A: esIos y no estaInstalada
   A->>D: hidden false
   Note over A: beforeinstallprompt se ignora si esIos
@@ -2488,15 +2486,15 @@ Usuario pulsa. `app.js` decide. `geo-helper.js` habla con el navegador. El prove
 ```mermaid
 sequenceDiagram
   autonumber
-  actor U as Usuario
-  participant A as app.js
-  participant G as geo-helper.js
-  participant N as Navegador
-  participant SO as Proveedor
-  participant D as DOM
+  actor U as "Usuario"
+  participant A as "app.js"
+  participant G as "geo-helper.js"
+  participant N as "Navegador"
+  participant SO as "Proveedor"
+  participant D as "DOM"
   U->>A: Adjuntar
   A->>G: consultarEstadoPermisoGeo
-  G->>N: permissions.query si existe
+  G->>N: consulta el permiso si la API existe
   N-->>A: granted denied o prompt
   alt granted
     A->>G: obtenerUbicacionActual
