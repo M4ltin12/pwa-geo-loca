@@ -1,120 +1,533 @@
-# Defensa GeoView — Tema 6.3
+# GeoView, desglosado
 
-Guia de estudio sobre el codigo actual. Los diagramas usan nombres entre comillas y mensajes sin puntos, para que el visor de Markdown pueda dibujarlos.
+Sí: es corto. La lógica vive en tres archivos.
 
-Idea en una frase: el clic lo recibe `app.js`; el permiso y la lectura los pide `geo-helper.js`; el navegador ejecuta los callbacks; la pantalla la vuelve a pintar `app.js`.
-
-## Indice
-
-1. [Que decir si te interrumpen](#1-que-decir-si-te-interrumpen)
-2. [Quien envia y quien recibe](#2-quien-envia-y-quien-recibe)
-3. [Secuencia: abrir la pagina](#3-secuencia-abrir-la-pagina)
-4. [Secuencia: consultar el permiso](#4-secuencia-consultar-el-permiso)
-5. [Secuencia: granted](#5-secuencia-granted)
-6. [Secuencia: prompt y segundo clic](#6-secuencia-prompt-y-segundo-clic)
-7. [Secuencia: denied](#7-secuencia-denied)
-8. [Secuencia: lectura exitosa](#8-secuencia-lectura-exitosa)
-9. [Secuencia: del callback a la promesa](#9-secuencia-del-callback-a-la-promesa)
-10. [Secuencia: error y selector](#10-secuencia-error-y-selector)
-11. [Secuencia: zona manual](#11-secuencia-zona-manual)
-12. [Precision, 30 metros y tu lectura de 141](#12-precision-30-metros-y-tu-lectura-de-141)
-13. [Opciones del helper](#13-opciones-del-helper)
-14. [Service Worker en una secuencia](#14-service-worker-en-una-secuencia)
-15. [Guion de 5 minutos](#15-guion-de-5-minutos)
-16. [Demo con las manos](#16-demo-con-las-manos)
-17. [Funciones para localizar en 10 segundos](#17-funciones-para-localizar-en-10-segundos)
-
----
-
-## 1. Que decir si te interrumpen
-
-| Si pregunta | Respuesta corta | Donde lo senalas |
+| Archivo | Líneas aprox. | Para qué existe |
 |---|---|---|
-| Quien recibe el clic de Adjuntar | El listener de `app.js` | linea 206 |
-| Ese clic ya pide el GPS | No. Solo consulta el permiso | linea 212 llama al helper; el helper pregunta en la linea 57 |
-| Quien muestra mi tarjeta | `app.js`, con `hidden = false` | linea 225 |
-| Quien muestra el dialogo del navegador | El navegador, cuando corre `getCurrentPosition` y el permiso sigue en prompt | helper linea 35 |
-| Que devuelve `query` al instante | Una promesa, no coordenadas | helper 57-58 |
-| Que significa prompt | Todavia no hay decision. No es un si | ramas 217-225 |
-| Que devuelve `getCurrentPosition` | Nada. La posicion llega despues por callback | helper 35-42 |
-| Que devuelve `obtenerUbicacionActual` | Una promesa | helper 24 |
-| Quien ejecuta resolve | El callback de exito, cuando el navegador ya tiene la posicion | helper 36-42 |
-| Quien recibe ese objeto | El parametro `datos` del then | `app.js` 162 |
-| Quien pinta la latitud | `mostrarLectura` | `app.js` 111 y HTML 49 |
-| Quien abre el selector | `app.js`, nunca el helper | linea 49 y el catch 176 |
-| Por que 141 m es aproximada | 141 no es menor que 30 | `clasificarPrecision`, linea 79 |
-| La etiqueta prueba que uso GPS | No. Solo clasifica el radio. El HTML linea 54 lo dice | helper 40 y `app.js` 78 |
-| El Service Worker calcula la ubicacion | No. Solo guarda archivos, incluido el helper | `sw.js` 1-13 |
+| `index.html` | 95 | La pantalla. Botones, textos, tarjetas. No decide nada. |
+| `geo-helper.js` | 60 | Habla con el navegador: permiso y lectura. No toca la pantalla. |
+| `app.js` | 325 | Recibe los clics, decide qué mostrar y llama al helper. |
+| `sw.js` | 63 | Guarda los archivos para abrirlos sin red. No pide el GPS. |
+| `manifest.json` | 24 | La ficha de la app: nombre, iconos, pantalla completa. |
+| `styles.css` | colores y ocultar | Cómo se ve. El JS solo enciende o apaga piezas. |
 
-Frase de cierre: el helper no conoce el HTML. Devuelve datos o un Error. La interfaz decide la tarjeta.
+Léelo por capítulos. Cada capítulo responde: qué entra, qué hace esa función y qué queda en la pantalla.
+
+Hay dos palabras que se parecen y no son lo mismo.
+
+- **Instalar la app** es el botón Instalar. Vive en `app.js`, función `prepararInstalacion`.
+- **Install del Service Worker** es guardar archivos en la caché. Vive en `sw.js`.
+
+Si el profesor dice “el listener de instalación”, pregunta cuál de los dos y luego explica ese.
 
 ---
 
-## 2. Quien envia y quien recibe
+## 1. La pantalla
 
-| Emisor | Accion | Receptor | Que viaja | Que NO viaja |
-|---|---|---|---|---|
-| Usuario | clic Adjuntar | `app.js` linea 206 | el evento click | coordenadas |
-| `app.js` | `consultarEstadoPermisoGeo` | helper linea 52 | ningun parametro | el DOM |
-| helper | `permissions.query` | navegador | name geolocation | una lectura |
-| navegador | estado | helper linea 58 | granted, denied o prompt | latitud |
-| `app.js` | decide la rama | DOM | muestra u oculta tarjetas | — |
-| Usuario | clic Compartir | `pedirUbicacion` linea 232 | el clic directo | — |
-| `app.js` | `obtenerUbicacionActual` | helper linea 14 | opciones del equipo | el id de un boton |
-| helper | `getCurrentPosition` | navegador | dos callbacks y opciones | una promesa nativa |
-| navegador | mas tarde | callback de exito o error | posicion o codigo | — |
-| callback | `resolve` o `reject` | la promesa | objeto en espanol o Error | el codigo numerico, si fue error |
-| promesa | then o catch | `app.js` | datos o `error.message` | — |
-| `app.js` | escribe texto | HTML | latitud, metros, fecha o zona | — |
-| GitHub Pages o localhost | entrega archivos | navegador | HTML, CSS, JS | tus coordenadas |
+`index.html` es el escenario. Todo lo que el usuario ve tiene un `id`. JavaScript busca ese `id` y cambia el texto o lo oculta.
 
-El proveedor (GPS, Wi-Fi, celda o IP) no avisa cual fuente uso. Solo entrega el punto y `accuracy`.
+Lo que se ve al abrir:
+
+- Título GeoView.
+- Botón **Instalar**. Nace con `hidden`. Línea 26. No se ve hasta que Chrome avisa que se puede instalar.
+- Tarjeta de estado. Líneas 30 a 35. Título “Ubicación no solicitada” y botón **Adjuntar mi ubicación** (`boton-adjuntar`).
+- Botón **Seleccionar zona manualmente** (`boton-manual`). Línea 37. Este sí se ve desde el principio.
+- Una nota al final: los datos se quedan en el dispositivo.
+
+Lo que está en el HTML pero escondido (`hidden`):
+
+| id | Línea | Qué es |
+|---|---|---|
+| `tarjeta-consentimiento` | 39 | Tu aviso: Compartir o Cancelar. No es el diálogo de Chrome. |
+| `tarjeta-resultado` | 46 | Donde luego salen coordenadas o el nombre de la zona. |
+| `bloque-manual` | 56 | La fila “Zona: Temixco”. Empieza escondida dentro del resultado. |
+| `tarjeta-manual` | 62 | El formulario de zonas. |
+| `grupo-otra` | 76 | El campo de texto de “Otra zona”. |
+| `aviso-zona` | 80 | “Selecciona una zona…” si confirman vacío. |
+| `aviso-ios` | 85 | Texto para iPhone: Compartir y Agregar a inicio. |
+
+Dentro del resultado, los huecos que se llenan después:
+
+- `valor-latitud`, `valor-longitud`, `valor-precision`, `valor-fecha`
+- `texto-calidad` y `indicador-calidad`
+- `valor-zona`
+
+La aclaración de la línea 54 está escrita fija: la clasificación sale de los metros. No dice si fue GPS, Wi-Fi o IP.
+
+Al final del HTML, líneas 92 y 93:
+
+```html
+<script src="./geo-helper.js"></script>
+<script src="./app.js"></script>
+```
+
+El navegador ejecuta el helper primero y `app.js` después. El helper solo deja las funciones guardadas. `app.js` sí corre unas líneas al final. Por eso el orden importa como hábito: el que llama va después del que declara. En este proyecto, al cargar, `app.js` todavía no llama al helper. Las llamadas están dentro de los clics, y los dos scripts ya terminaron antes de que puedas pulsar.
+
+En el `head`, línea 12, hay un enlace al `manifest.json`. Líneas 13 y 14, los iconos. Sin eso Chrome no trata la página como app instalable.
+
+`hidden` en una etiqueta significa “no lo muestres”. En `styles.css` línea 1, `[hidden] { display: none !important; }` obliga a que no se vea. Para mostrarlo, el JS pone `elemento.hidden = false`. Para esconderlo, `true`.
 
 ---
 
-## 3. Secuencia: abrir la pagina
+## 2. Qué corre solo al abrir
 
-Al abrir no hay `getCurrentPosition`. `geo-helper.js` solo declara funciones. `app.js` si ejecuta el final del archivo: estado inicial, listeners y registro del worker.
+Abres `http://localhost:8000` (o GitHub Pages). El servidor entrega el HTML. El navegador pinta la pantalla. Luego ejecuta los dos scripts.
+
+En `geo-helper.js` no hay ninguna llamada suelta al final. Declarar `function consultarEstadoPermisoGeo` no la ejecuta. Queda esperando a que alguien la llame.
+
+En `app.js` las últimas líneas sí se ejecutan, de la 317 a la 325:
+
+```javascript
+mostrarEstado(
+  'inicial',
+  'Ubicación no solicitada',
+  'Pulsa el botón para adjuntar tu ubicación al reporte técnico.'
+);
+prepararUbicacion();
+prepararManual();
+prepararInstalacion();
+registrarServiceWorker();
+```
+
+Qué hace cada una en ese momento:
+
+1. `mostrarEstado` escribe el título y el mensaje en la tarjeta de arriba, y pone `data-estado="inicial"`. El CSS pinta ese título en blanco.
+2. `prepararUbicacion` cuelga los clics de Adjuntar, Compartir, Cancelar y zona manual. Cuelga significa: deja la función dormida hasta el clic. No pide el GPS.
+3. `prepararManual` cuelga el cambio del select y el envío del formulario.
+4. `prepararInstalacion` cuelga los avisos de instalar. En iPhone, si aún no está instalada, muestra el texto de Compartir. En computadora el botón sigue oculto hasta que Chrome avise.
+5. `registrarServiceWorker` le dice al navegador que vigile `sw.js`.
+
+Al terminar la carga la pantalla dice “Ubicación no solicitada”. Nadie llamó a `getCurrentPosition`.
 
 ```mermaid
 sequenceDiagram
   autonumber
   actor U as Usuario
-  participant S as Servidor
   participant N as Navegador
-  participant G as Helper
+  participant H as Helper
   participant A as App
-  U->>S: pide la pagina
-  S-->>N: entrega el HTML
-  N->>G: ejecuta el primer script
-  Note over G: solo declara tres funciones
-  N->>A: ejecuta el segundo script
+  U->>N: abre la pagina
+  N->>H: lee el helper
+  Note over H: guarda tres funciones y no llama a ninguna
+  N->>A: lee app.js
   A->>N: escribe Ubicacion no solicitada
-  A->>N: registra los clics
+  A->>N: deja los clics dormidos
   A->>N: registra el service worker
-  Note over A,G: nadie pide la ubicacion
 ```
-
-| Paso | Emisor | Receptor | Archivo | Instruccion |
-|---|---|---|---|---|
-| 1-2 | Navegador | Servidor | no es codigo tuyo | GET de la pagina |
-| 3 | Navegador | helper | `index.html` 92 | primer script |
-| 4 | Navegador | `app.js` | `index.html` 93 | segundo script |
-| 5 | `app.js` | DOM | lineas 317-321 | `mostrarEstado` inicial |
-| 6 | `app.js` | DOM | lineas 322-324 | `prepararUbicacion` y las otras |
-| 7 | `app.js` | navegador | linea 325 | `registrarServiceWorker` |
-
-Declarar no es ejecutar. `function consultarEstadoPermisoGeo` queda guardada. Corre cuando la linea 212 la llama.
-
-Si inviertes los dos scripts, este codigo no truena al cargar: el arranque no llama al helper. Las llamadas estan dentro de los clics, y los dos scripts bloqueantes terminan antes de que puedas pulsar. El orden actual sigue siendo el correcto por si alguien llama al helper durante la carga.
-
-Si el archivo del helper no baja, el `try` de la linea 211 convierte la funcion ausente en prompt y muestra la tarjeta. El clic de Compartir ya desactivo los botones y luego llama a una funcion que no existe: la pantalla puede quedar bloqueada. Por eso el helper tambien esta en la cache.
 
 ---
 
-## 4. Secuencia: consultar el permiso
+## 3. Dos variables que viven todo el tiempo
 
-Consultar no es solicitar. No abre el dialogo. No devuelve coordenadas.
+Arriba de `app.js`:
+
+```javascript
+var solicitando = false;
+var turnoLectura = 0;
+```
+
+`solicitando` es un candado.
+
+- `false`: se puede pedir una lectura.
+- `true`: ya hay una lectura en camino. Otro clic en Adjuntar sale en la línea 209. Otra llamada a `pedirUbicacion` sale en la línea 149.
+
+Se pone en `true` al empezar `pedirUbicacion` (línea 151). Vuelve a `false` cuando llega el éxito (166), cuando llega el error (173) o cuando confirman una zona (123).
+
+Si la persona deja el diálogo de Chrome abierto y no pulsa Permitir ni Bloquear, el candado sigue cerrado. No hay botón de “ya no quiero”. Los botones de lectura quedan desactivados hasta que Chrome conteste. Es una limitación real del código.
+
+`turnoLectura` es un número de turno, como el de la fila del banco.
+
+- Empieza en 0.
+- Cada `pedirUbicacion` le suma 1 y se guarda ese número en una variable local llamada `turno` (líneas 152 y 153).
+- Cuando la respuesta llega, compara: `if (turno !== turnoLectura) return;` (líneas 163 y 170).
+- `mostrarZonaManual` también le suma 1 (línea 122).
+
+Para qué sirve. La persona pidió el GPS. Mientras espera, confirma “Temixco”. El turno sube. Cuando el GPS por fin contesta, su `turno` viejo ya no coincide y esa respuesta no pinta coordenadas encima del nombre.
+
+---
+
+## 4. Funciones que solo miran el aparato
+
+No escriben en la pantalla. Devuelven verdadero, falso, o un objeto de opciones.
+
+### `esIos` — líneas 4 a 11
+
+Lee el texto que el navegador dice ser (`userAgent`), la plataforma y cuántos dedos puede detectar.
+
+Devuelve verdadero si el texto trae iPhone, iPad o iPod, o si dice que es una Mac (`MacIntel`) y además hay más de un punto táctil. Ese segundo caso es el iPad que se disfraza de computadora.
+
+Devuelve falso en una laptop Windows y en un Android.
+
+No instala nada. Solo contesta “¿esto parece iOS?”.
+
+### `estaInstalada` — líneas 13 a 17
+
+Devuelve verdadero en dos casos:
+
+- La ventana está en modo `standalone`. Eso pasa cuando abriste la app desde el icono del inicio, no desde una pestaña.
+- En Safari viejo de iPhone, `navigator.standalone` es verdadero.
+
+Si la abres en una pestaña normal de Chrome, devuelve falso.
+
+### `pareceEscritorio` — líneas 19 a 28
+
+Si `esIos` dijo que sí, esto devuelve falso. Un iPhone no es escritorio.
+
+Si el texto del navegador trae Android, Mobile y esas palabras, también devuelve falso.
+
+Si no encontró nada de eso, devuelve verdadero. Una laptop entra aquí.
+
+No demuestra que exista o no un chip GPS. Solo elige las opciones de la lectura.
+
+### `opcionesParaEsteEquipo` — líneas 30 a 35
+
+Si parece escritorio, devuelve `{ enableHighAccuracy: false }`.
+
+Si parece teléfono, devuelve `{}`, un objeto vacío.
+
+Ese objeto se lo pasa después a `obtenerUbicacionActual`. El helper tiene sus propios valores por defecto. El objeto de aquí pisa solo lo que traiga. En teléfono no pisa nada, así que se queda la alta precisión del helper. En escritorio pisa la alta precisión y la deja en falso. El tiempo de 8 segundos y los 30 segundos de reutilizar lectura se quedan en los dos casos.
+
+---
+
+## 5. Funciones que escriben en la pantalla
+
+### `mostrarEstado(clave, titulo, mensaje)` — líneas 37 a 42
+
+Busca `tarjeta-estado`. Le pone el atributo `data-estado` con la clave. Escribe el título en `estado-titulo` y el párrafo en `estado-mensaje`.
+
+La clave no la ve el usuario. La usa el CSS:
+
+| clave | Color del título | Cuándo se pone |
+|---|---|---|
+| `inicial` | blanco | al abrir y al cancelar |
+| `solicitando` | azul | mientras espera el GPS |
+| `obtenida` | verde | lectura de menos de 30 m |
+| `aproximada` | amarillo | lectura de 30 m o más |
+| `denegado` | rojo | el permiso ya estaba bloqueado |
+| `error` | rojo | falló la lectura |
+| `manual` | azul | confirmaron una zona |
+
+Esas reglas están en `styles.css`, de la línea 267 a la 290.
+
+### `bloquearLectura(activo)` — líneas 44 a 47
+
+Si `activo` es true, desactiva Adjuntar y Compartir. Si es false, los vuelve a activar. Desactivar un botón es `disabled`. La persona puede verlo, pero el clic no corre el listener.
+
+### `mostrarSelectorManual` — líneas 49 a 53
+
+Quita `hidden` de `tarjeta-manual` y hace scroll para que se vea. No elige la zona. Solo abre el formulario.
+
+### `ocultarConsentimiento` — líneas 55 a 57
+
+Vuelve a esconder `tarjeta-consentimiento`.
+
+### `avisoZona(texto)` — líneas 59 a 68
+
+Si le pasas un texto, lo escribe en `aviso-zona` y lo muestra. Si le pasas texto vacío, lo esconde y lo borra.
+
+### `formatearFecha(marca)` — líneas 70 a 76
+
+`marca` es el timestamp que manda el GPS, un número de milisegundos. Lo convierte a fecha y lo escribe en formato de México (`es-MX`). Si el número no es una fecha válida, escribe “Fecha no disponible”.
+
+### `clasificarPrecision(metros)` — líneas 78 a 93
+
+Recibe un número entero de metros. Ya viene redondeado desde el helper.
+
+Si es menor que 30, devuelve un objeto:
+
+- clave `obtenida`
+- título “Ubicación obtenida”
+- texto “Precisión GPS Alta”
+- nivel `alta`
+
+Si es 30 o más, devuelve:
+
+- clave `aproximada`
+- título “Ubicación aproximada”
+- texto “Ubicación Aproximada (Wi-Fi / IP)”
+- nivel `aproximada`
+
+29 entra en alta. 30 entra en aproximada. 141 entra en aproximada.
+
+El texto dice “GPS” o “Wi-Fi / IP”, pero el código no preguntó la fuente. Solo miró el número. Por eso el HTML tiene la aclaración.
+
+El nivel se usa como clase CSS: `indicador alta` es verde (`#3dcc84`, línea 217) e `indicador aproximada` es amarillo (`#e6b325`, línea 221).
+
+### `limpiarCoordenadas` — líneas 95 a 103
+
+Vacía latitud, longitud, precisión, fecha y el texto de calidad. Le quita la clase de color al indicador. Esconde `bloque-coordenadas`.
+
+Se usa al confirmar una zona, para que una lectura vieja no se quede al lado del nombre.
+
+### `mostrarLectura(datos)` — líneas 105 a 119
+
+`datos` trae `latitud`, `longitud`, `precisionMetros` y `timestamp`. Lo armó el helper.
+
+Paso a paso:
+
+1. Clasifica los metros.
+2. Esconde el formulario manual, esconde la fila de zona y borra el nombre de zona.
+3. Muestra el bloque de coordenadas.
+4. Escribe latitud y longitud con 6 decimales (`toFixed(6)`). Eso solo cambia cómo se ve el número. 18.924100 sigue siendo el mismo punto. No hace la lectura más exacta.
+5. Escribe los metros con una “m” al final. Ejemplo: `141 m`.
+6. Escribe la fecha.
+7. Pone la clase `indicador alta` o `indicador aproximada` y el texto de calidad.
+8. Muestra `tarjeta-resultado`.
+9. Cambia el estado de arriba al título verde o amarillo.
+
+### `mostrarZonaManual(nombre)` — líneas 121 a 134
+
+1. Sube `turnoLectura`. La lectura de GPS que todavía no llega queda invalidada.
+2. Apaga el candado y reactiva los botones.
+3. Limpia coordenadas.
+4. Escribe el nombre en `valor-zona`.
+5. Muestra `bloque-manual` y la tarjeta de resultado.
+6. Estado: “Ubicación seleccionada manualmente”. El mensaje dice que no se asignaron coordenadas ni precisión.
+
+No llama al helper. No inventa latitud.
+
+### `mostrarPermisoDenegado` — líneas 136 a 144
+
+Esconde el aviso de consentimiento, abre el selector y pone el estado rojo “Permiso denegado”, con el texto de habilitarlo en los ajustes del navegador.
+
+Esta función no llama a `getCurrentPosition`. Se usa cuando la consulta del permiso ya devolvió `denied`.
+
+---
+
+## 6. `pedirUbicacion` — la única puerta hacia el GPS
+
+Líneas 146 a 178. Todo lo que acaba en una lectura pasa por aquí. Hay dos sitios que la llaman:
+
+- Línea 218, cuando el permiso ya era `granted`.
+- Línea 232, cuando la persona pulsa Compartir.
+
+```javascript
+function pedirUbicacion() {
+  var turno;
+  if (solicitando) {
+    return;
+  }
+  solicitando = true;
+  turnoLectura = turnoLectura + 1;
+  turno = turnoLectura;
+  ocultarConsentimiento();
+  bloquearLectura(true);
+  mostrarEstado(
+    'solicitando',
+    'Solicitando ubicación',
+    'Consultando la ubicación del dispositivo. Esto puede tardar unos segundos.'
+  );
+
+  obtenerUbicacionActual(opcionesParaEsteEquipo()).then(function (datos) {
+    if (turno !== turnoLectura) {
+      return;
+    }
+    solicitando = false;
+    bloquearLectura(false);
+    mostrarLectura(datos);
+  }).catch(function (error) {
+    if (turno !== turnoLectura) {
+      return;
+    }
+    solicitando = false;
+    bloquearLectura(false);
+    mostrarEstado('error', 'Error de ubicación', error.message);
+    mostrarSelectorManual();
+  });
+}
+```
+
+Lectura de cada parte:
+
+1. Si el candado está cerrado, sale. No pide dos veces.
+2. Cierra el candado y toma un turno nuevo.
+3. Esconde el aviso de Compartir, apaga botones y pone “Solicitando ubicación”. Esto pasa ya, en el momento del clic. La coordenada todavía no existe.
+4. Llama a `obtenerUbicacionActual` y le pasa las opciones de este equipo. Esa función devuelve una promesa. La promesa es una caja: ahora está pendiente.
+5. `.then` es “cuando la caja traiga datos”. El parámetro `datos` es el objeto del helper. Si el turno sigue siendo el mío, apago el candado, enciendo botones y pinto la lectura.
+6. `.catch` es “cuando la caja traiga un error”. Pinto `error.message` y abro el selector.
+
+No hay `.finally`. El apagado del candado está escrito en los dos caminos, then y catch. Si sales antes por el turno distinto, el candado lo habrá apagado quien cambió el turno (la zona manual). Si quitaras el `return` de la promesa dentro del helper, o si la función del helper no existiera, el error puede ocurrir antes del then y los botones quedarse apagados. Por eso el helper tiene que cargar.
+
+---
+
+## 7. El helper, las tres funciones
+
+Archivo completo: `geo-helper.js`. No tiene `document`, no busca ids, no sabe que existe un botón. Recibe datos y devuelve datos.
+
+### `traducirErrorGeolocalizacion(error)` — líneas 1 a 12
+
+El navegador, cuando falla, manda un objeto con un número en `error.code`. Esta función cambia el número por una frase.
+
+| Código | Frase exacta |
+|---|---|
+| 1 | Permiso de ubicación denegado. Puedes ingresar tu zona manualmente. |
+| 2 | No fue posible determinar tu ubicación (señal GPS o Wi-Fi no disponible). |
+| 3 | Se agotó el tiempo de espera intentando obtener las coordenadas. |
+| cualquier otro | Ocurrió un error inesperado al consultar la ubicación. |
+
+Código 1: la persona pulsó Bloquear en el diálogo, o el sistema negó la lectura.  
+Código 2: el permiso estaba, pero el aparato no logró un punto.  
+Código 3: pasaron los 8 segundos y no hubo respuesta.
+
+### `obtenerUbicacionActual(opcionesPersonalizadas)` — líneas 14 a 50
+
+Primer bloque, líneas 15 a 22. Arma las opciones con `Object.assign`.
+
+La base es:
+
+- `enableHighAccuracy: true` — pídele al aparato la mejor lectura que pueda. No enciende un GPS por arte de magia. Es una preferencia.
+- `timeout: 8000` — 8 segundos. Si no hay respuesta, el navegador llama al callback de error con código 3. El reloj lo lleva el navegador, no un `setTimeout` tuyo.
+- `maximumAge: 30000` — si el navegador ya tiene una lectura de hace menos de 30 segundos, puede reutilizarla. Eso es caché del GPS, dentro del navegador. No es la caché `geoview-v1` de los archivos.
+
+`Object.assign` copia la base y después copia lo que mandó `app.js`. Si `app.js` manda `enableHighAccuracy: false`, ese valor gana. Las otras dos se quedan.
+
+Segundo bloque: `return new Promise(...)`.
+
+La función del helper devuelve una promesa. El código de dentro (el executor) corre enseguida, en el mismo instante de la llamada, antes de que `app.js` cuelgue el then. Dentro se registra `getCurrentPosition`. La promesa se devuelve pendiente. El then de `app.js` queda colgado para más tarde.
+
+Dentro de la promesa, antes de pedir el punto, hay dos rechazos:
+
+- Líneas 25 a 28. Si `window.isSecureContext` es false, `reject` con “La geolocalización requiere un contexto seguro (HTTPS o localhost).” y `return`. La página abierta como archivo (`file://`) o por IP en http de la red local cae aquí. `localhost` sí es contexto seguro.
+- Líneas 30 a 33. Si no existe `navigator.geolocation`, `reject` con “Este navegador no soporta la API de Geolocalización.” y `return`.
+
+El `return` después del `reject` es necesario. `reject` no corta la función como lo haría un `throw` fuera de aquí. Sin el return, seguiría y también llamaría a `getCurrentPosition`.
+
+Tercer bloque, líneas 35 a 48. La llamada real:
+
+```javascript
+navigator.geolocation.getCurrentPosition(
+  (posicion) => { resolve({ ... }); },
+  (error) => { reject(new Error(traducirErrorGeolocalizacion(error))); },
+  opciones
+);
+```
+
+Tres argumentos:
+
+1. Función de éxito. El navegador la llama después, si hay punto. Ahí está `resolve`.
+2. Función de error. El navegador la llama después, si falla. Ahí está `reject`.
+3. Las opciones.
+
+`getCurrentPosition` no devuelve la coordenada. Devuelve vacío. Por eso existe la promesa: para que `app.js` pueda usar then y catch en lugar de vivir dentro de esos callbacks.
+
+Cuando hay éxito, `resolve` manda este objeto y nada más:
+
+- `latitud`: `posicion.coords.latitude`
+- `longitud`: `posicion.coords.longitude`
+- `precisionMetros`: `Math.round(posicion.coords.accuracy)`
+- `timestamp`: `posicion.timestamp`
+
+`accuracy` es un radio en metros. Lo calcula el proveedor (GPS, Wi-Fi, celda o IP). El navegador no dice cuál de esos usó. `Math.round` quita los decimales: 29.4 pasa a 29, 29.6 pasa a 30. Como el corte de la app es “menor que 30”, 29.6 ya cuenta como aproximada.
+
+El objeto original trae más cosas (altitud, velocidad, rumbo). Este `resolve` no las copia. `app.js` nunca las ve.
+
+Cuando hay error, se traduce la frase y se hace `reject(new Error(frase))`. `new Error` guarda el texto en `.message`. El número del código no viaja dentro de ese Error. Por eso el catch de `app.js` solo puede mostrar `error.message`.
+
+No hay `async` ni `await` en el proyecto. La práctica pide promesa, then y catch. Tampoco hay `watchPosition` ni `clearWatch`. Una lectura, una vez. `watchPosition` sería otro modo: te avisa cada vez que el punto cambia y devuelve un id para cancelar. No está en este código. Si lo preguntan, di que no se usó.
+
+### `consultarEstadoPermisoGeo` — líneas 52 a 60
+
+No pide la ubicación. No abre el diálogo. No devuelve coordenadas.
+
+```javascript
+function consultarEstadoPermisoGeo() {
+  if (!('permissions' in navigator)) {
+    return Promise.resolve('prompt');
+  }
+
+  return navigator.permissions.query({ name: 'geolocation' })
+    .then((resultado) => resultado.state)
+    .catch(() => 'prompt');
+}
+```
+
+Paso a paso:
+
+1. Si el navegador no tiene `navigator.permissions`, devuelve una promesa ya cumplida con el texto `'prompt'`. `Promise.resolve` fabrica esa promesa. No escribe nada en los ajustes del teléfono. Solo quiere decir: “no pude leer el estado, trátalo como si aún no hubiera decisión”.
+2. Si la API existe, `query({ name: 'geolocation' })` le pregunta al navegador. También devuelve una promesa. Cuando contesta, el then se queda solo con `resultado.state`.
+3. Ese state es un texto: `'granted'`, `'denied'` o `'prompt'`.
+4. Si la consulta falla, el catch devuelve `'prompt'`.
+
+| Palabra | Significado en voz normal |
+|---|---|
+| `granted` | Este sitio ya tiene permiso. |
+| `denied` | Este sitio ya está bloqueado. |
+| `prompt` | Todavía no hay decisión guardada. |
+
+Consultar es leer. Pedir es `getCurrentPosition`.
+
+---
+
+## 8. Los cuatro clics de la ubicación
+
+Están en `prepararUbicacion`, líneas 205 a 248. Al cargar solo se registran. Corren cuando hay clic.
+
+### Clic en Adjuntar — líneas 206 a 229
+
+```javascript
+document.getElementById('boton-adjuntar').addEventListener('click', function () {
+  var consulta;
+  if (solicitando) {
+    return;
+  }
+  try {
+    consulta = consultarEstadoPermisoGeo();
+  } catch (error) {
+    consulta = Promise.resolve('prompt');
+  }
+  consulta.then(function (estado) {
+    if (estado === 'granted') {
+      pedirUbicacion();
+      return;
+    }
+    if (estado === 'denied') {
+      mostrarPermisoDenegado();
+      return;
+    }
+    document.getElementById('tarjeta-consentimiento').hidden = false;
+  }).catch(function () {
+    document.getElementById('tarjeta-consentimiento').hidden = false;
+  });
+});
+```
+
+1. Si el candado está cerrado, no hace nada.
+2. El `try` llama al helper. Si esa llamada truena en el acto (por ejemplo el archivo del helper no cargó y la función no existe), el `catch` finge un prompt.
+3. Cuando la promesa trae la palabra:
+   - `granted` llama a `pedirUbicacion`. Este camino ya no está en el clic original. Está dentro del then, un momento después. El permiso ya existía, así que en la práctica el diálogo no vuelve a salir.
+   - `denied` llama a `mostrarPermisoDenegado`. Fin. No hay GPS.
+   - cualquier otra cosa, o sea `prompt`, muestra `tarjeta-consentimiento`.
+4. Si la promesa de la consulta se rechaza, también muestra la tarjeta.
+
+En este clic, con estado `prompt`, no se llama a `getCurrentPosition`. Por eso no sale el diálogo de Chrome. Sale tu tarjeta.
+
+### Clic en Compartir — líneas 231 a 233
+
+```javascript
+document.getElementById('boton-compartir').addEventListener('click', function () {
+  pedirUbicacion();
+});
+```
+
+Este es el clic directo. `pedirUbicacion` corre dentro del listener, en el mismo gesto del dedo. Dentro, el helper llama a `getCurrentPosition`. Si el permiso seguía en prompt, Chrome muestra Permitir o Bloquear.
+
+En iPhone un permiso nuevo tiene que nacer de un gesto así. Por eso el primer clic solo informa y el segundo, Compartir, es el que pide.
+
+Tres permisos distintos, no los juntes:
+
+1. El texto de tu tarjeta. Lo escribiste tú. Líneas 40 a 43 del HTML.
+2. El diálogo Permitir o Bloquear. Lo pinta Chrome cuando corre `getCurrentPosition`.
+3. El interruptor del sistema, en Ajustes del teléfono. Si está apagado, da igual lo que pulse en la página.
+
+JavaScript no puede aceptarse el permiso solo.
+
+### Clic en Cancelar — líneas 235 a 243
+
+Esconde la tarjeta, abre el selector y vuelve el estado a “Ubicación no solicitada”, con el mensaje de elegir una zona. No llama al helper.
+
+### Clic en Seleccionar zona manualmente — líneas 245 a 247
+
+Solo abre el selector. Puedes usarlo sin haber pulsado Adjuntar.
 
 ```mermaid
 sequenceDiagram
@@ -122,119 +535,36 @@ sequenceDiagram
   actor U as Usuario
   participant A as App
   participant H as Helper
-  participant P as Permisos
+  participant N as Navegador
   U->>A: clic Adjuntar
   A->>H: consultarEstadoPermisoGeo
-  alt no existe la API de permisos
-    H-->>A: promesa con prompt
-  else la consulta funciona
-    H->>P: query del permiso de ubicacion
-    P-->>H: estado
-    H-->>A: granted denied o prompt
-  else la consulta falla
-    H-->>A: prompt
-  end
-  A->>A: elige la rama
-```
-
-Codigo que debes senalar, en este orden:
-
-1. Boton, `index.html` linea 34, id `boton-adjuntar`.
-2. Listener, `app.js` 206.
-3. Llamada, linea 212.
-4. Declaracion, `geo-helper.js` 52.
-5. Si no hay `permissions`, linea 54 devuelve `Promise.resolve` con prompt. Eso no cambia el permiso real.
-6. Si hay API, linea 57 llama `query` con el nombre de geolocation.
-7. Linea 58 se queda solo con `resultado.state`.
-8. El then de `app.js` 216 recibe ese texto en la variable `estado`.
-
-| Estado | Significado | Que hace la linea |
-|---|---|---|
-| granted | ya dijo que si | 218 llama `pedirUbicacion` |
-| denied | ya dijo que no | 222 llama `mostrarPermisoDenegado` |
-| prompt | aun no hay decision | 225 muestra la tarjeta |
-
-`Promise.resolve` con prompt fabrica una promesa ya cumplida. No escribe nada en los ajustes del navegador.
-
----
-
-## 5. Secuencia: granted
-
-Tener permiso no garantiza coordenadas. Puede haber timeout o posicion no disponible.
-
-```mermaid
-sequenceDiagram
-  autonumber
-  actor U as Usuario
-  participant A as App
-  participant H as Helper
-  participant N as Navegador
-  participant SO as Proveedor
-  U->>A: clic Adjuntar
-  A->>H: consulta el permiso
-  H-->>A: granted
-  A->>A: pedirUbicacion
-  A->>H: obtenerUbicacionActual
-  H->>N: getCurrentPosition
-  alt el proveedor responde
-    SO-->>N: posicion
-    N-->>A: then con datos
-  else falla o se agota el tiempo
-    SO-->>N: error
-    N-->>A: catch y selector
-  end
-```
-
-La llamada de este camino esta en la linea 218, dentro del then. El clic original ya termino. En iPhone, un permiso nuevo debe nacer de un clic directo. Si el permiso ya estaba concedido, la lectura normalmente sigue. El clic que si esta dentro del listener es Compartir, linea 231. Ese es el gesto directo de tu implementacion cuando el estado es prompt o cuando no hay Permissions API.
-
----
-
-## 6. Secuencia: prompt y segundo clic
-
-El primer clic informa. El segundo pide.
-
-```mermaid
-sequenceDiagram
-  autonumber
-  actor U as Usuario
-  participant A as App
-  participant H as Helper
-  participant N as Navegador
-  U->>A: primer clic Adjuntar
-  A->>H: consulta el permiso
-  H-->>A: prompt
-  A->>A: muestra la tarjeta
-  Note over H,N: todavia no hay lectura
-  alt Cancelar
-    U->>A: clic Cancelar
-    A->>A: oculta el aviso y muestra el selector
-  else Compartir
-    U->>A: clic Compartir
-    A->>H: pedirUbicacion
+  H->>N: query del permiso
+  N-->>A: granted denied o prompt
+  alt granted
+    A->>H: obtenerUbicacionActual
     H->>N: getCurrentPosition
-    alt Permite
-      N-->>H: callback de exito
-    else Niega
-      N-->>H: callback de error codigo 1
-    end
+  else denied
+    A->>A: abre el selector
+  else prompt
+    A->>A: muestra Compartir y Cancelar
   end
 ```
 
-| Paso | Que senalas |
-|---|---|
-| Tarjeta | `index.html` 39, id `tarjeta-consentimiento`, empieza oculta |
-| Mostrarla | `app.js` 225, `hidden = false` |
-| CSS | `styles.css` linea 1, lo oculto no se ve |
-| Compartir | HTML 42 y listener `app.js` 231 |
-| Solicitud real | `geo-helper.js` linea 35 |
-
-Cancelar esta en 235-242: oculta el aviso, abre `#tarjeta-manual` y no llama al helper.
-
-Hay tres permisos distintos. El texto de tu tarjeta lo controlas tu. El dialogo del sitio lo controla el navegador. El interruptor del telefono lo controla el sistema. JavaScript no puede aceptarse el permiso solo.
-
 ---
 
-## 7. Secuencia: denied
+## 9. Del callback a la pantalla, el camino feliz
+
+Esta es la secuencia que tienes que poder contar despacio.
+
+1. La persona pulsa Compartir. `app.js` línea 232 entra a `pedirUbicacion`.
+2. La pantalla ya dice “Solicitando ubicación”. Botones apagados.
+3. Línea 162 llama a `obtenerUbicacionActual`.
+4. El helper mezcla opciones, crea la promesa y llama a `getCurrentPosition` (helper línea 35). Le devuelve a `app.js` la promesa pendiente. `app.js` le cuelga then y catch.
+5. El navegador le pide el punto al sistema. El sistema se lo pide al proveedor. Puede ser GPS, Wi-Fi, red celular o IP. La página no recibe cuál fue.
+6. Tiempo después el navegador ejecuta el primer callback, el de éxito (helper línea 36).
+7. Ese callback hace `resolve` con latitud, longitud, metros redondeados y timestamp (líneas 37 a 42).
+8. La promesa avisa al then. El parámetro se llama `datos` (`app.js` línea 162).
+9. Si el turno coincide, `mostrarLectura` escribe los cuatro valores y el color.
 
 ```mermaid
 sequenceDiagram
@@ -242,152 +572,69 @@ sequenceDiagram
   actor U as Usuario
   participant A as App
   participant H as Helper
-  participant P as Permisos
-  U->>A: clic Adjuntar
-  A->>H: consulta el permiso
-  H->>P: query
-  P-->>A: denied
-  A->>A: mostrarPermisoDenegado
-  Note over H: no llama a getCurrentPosition
-```
-
-`mostrarPermisoDenegado` esta en las lineas 136-144. El mensaje habla de los ajustes del navegador y abre el selector.
-
-Ese camino es distinto de negar el dialogo. Si la persona pulsa Compartir y luego Niega, `getCurrentPosition` entrega el codigo 1. El helper lo traduce y el catch de la linea 169 muestra esa frase y abre el selector. Ahi si hubo una solicitud. En denied previo, no.
-
-Los dos terminan en el Plan B. El mensaje no es el mismo.
-
----
-
-## 8. Secuencia: lectura exitosa
-
-Esta es la secuencia que debes poder narrar sin notas.
-
-```mermaid
-sequenceDiagram
-  autonumber
-  actor U as Usuario
-  participant A as App
-  participant H as Helper
-  participant P as Promesa
   participant N as Navegador
-  participant SO as Proveedor
   participant D as Pantalla
-  U->>A: confirma la lectura
-  A->>A: enciende solicitando y bloquea botones
+  U->>A: clic Compartir
+  A->>D: Solicitando ubicacion
   A->>H: obtenerUbicacionActual
-  H->>H: mezcla las opciones
-  H->>P: crea la promesa
-  P-->>A: regresa pendiente
-  A->>P: registra then y catch
   H->>N: getCurrentPosition
-  Note over D: ya dice Solicitando ubicacion
-  N->>SO: pide una lectura
-  SO-->>N: coords y timestamp
-  N->>H: ejecuta el callback de exito
-  H->>P: resolve con el objeto en espanol
-  P->>A: then recibe datos
-  A->>D: mostrarLectura escribe los id
+  N-->>H: callback con la posicion
+  H-->>A: then con latitud longitud metros y fecha
+  A->>D: mostrarLectura
 ```
 
-| Paso | Archivo y lineas | Que pasa |
+Si el profesor pregunta “¿qué devuelve getCurrentPosition?”, la respuesta es: no devuelve la coordenada. Devuelve vacío. La coordenada entra después por el callback. Quien devuelve el objeto es la promesa, cuando el callback llama a `resolve`.
+
+Si pregunta “¿quién pinta la latitud?”, `mostrarLectura`, línea 111, dentro del id `valor-latitud`.
+
+---
+
+## 10. Cuando falla
+
+El navegador ejecuta el segundo callback (helper línea 44) con un error que tiene código. El helper lo traduce y hace `reject(new Error(frase))`. El catch de `app.js` (línea 169) recibe ese Error.
+
+Si el turno sigue igual:
+
+- candado abierto
+- botones activos
+- estado rojo “Error de ubicación”
+- el mensaje es `error.message`, la frase traducida
+- se abre el selector
+
+Dos caminos llegan al selector con historias distintas. No los cuentes como si fueran uno.
+
+| Cómo llegó | ¿Se llamó a getCurrentPosition? | Mensaje |
 |---|---|---|
-| Unica llamada al helper de lectura | `app.js` 162 | desde `pedirUbicacion` |
-| Quien llega ahi | 218 o 232 | granted, o el clic Compartir |
-| Mezcla | helper 15-22 | `Object.assign` |
-| Promesa | helper 24 | `return new Promise` |
-| Validaciones | helper 25-32 | contexto seguro y API presente |
-| Tres argumentos | helper 35-48 | exito, error, opciones |
-| Objeto que resuelve | helper 37-42 | latitud, longitud, precisionMetros, timestamp |
-| Pintar | `app.js` 105-118 | seis decimales, metros, fecha, clase |
-| HTML | `index.html` 49-53 | `valor-latitud` y los demas |
+| La consulta ya dijo `denied` | No | “Permiso denegado” y lo de los ajustes. Función `mostrarPermisoDenegado`. |
+| La persona pulsó Compartir y luego Bloquear | Sí. Código 1. | La frase del helper del código 1, vía catch. |
+| Pasaron 8 segundos | Sí. Código 3. | “Se agotó el tiempo de espera…” |
+| No hubo señal | Sí. Código 2. | “No fue posible determinar tu ubicación…” |
+| Página en file o http de la LAN | El helper rechaza antes de la API | “contexto seguro” |
+| Pulsó Cancelar o el botón de zona | No | Abre el formulario sin mensaje de error |
 
-`getCurrentPosition` no devuelve la coordenada. Devuelve vacio y mas tarde el navegador llama a un callback. `posicion.coords` tambien puede traer altitud, rumbo y velocidad. Tu `resolve` no las copia.
-
-Recorrido en Cursor: `pedirUbicacion` linea 146, baja a 162, abre el helper linea 14, sigue hasta `resolve` linea 37, vuelve al then, entra a `mostrarLectura`, y en el HTML busca `valor-latitud`.
+No hay reintento automático. Si quiere volver a intentar, pulsa Adjuntar otra vez. El candado ya está abierto.
 
 ---
 
-## 9. Secuencia: del callback a la promesa
+## 11. La zona, línea por línea
 
-```mermaid
-sequenceDiagram
-  autonumber
-  participant A as App
-  participant H as Helper
-  participant P as Promesa
-  participant N as Navegador
-  A->>H: llama al helper
-  H->>P: el executor corre ya
-  H->>N: registra dos callbacks
-  P-->>A: devuelve la promesa pendiente
-  A->>P: cuelga then y catch
-  alt exito
-    N->>H: callback de exito
-    H->>P: resolve
-    P->>A: then y mostrarLectura
-  else error
-    N->>H: callback de error
-    H->>P: reject
-    P->>A: catch y selector
-  end
-```
+`prepararManual`, líneas 250 a 267, cuelga dos cosas.
 
-En la misma vuelta sincrona ocurre: marcar `solicitando`, mezclar opciones, registrar `getCurrentPosition`, devolver la promesa y colgar then y catch. Despues el hilo queda libre y la pagina ya dice que esta solicitando. Cuando el proveedor responde, el callback llama a `resolve` o `reject`. Then y catch corren despues, sin un clic nuevo.
+**Cambio del select.** Si el valor es `'otra'`, muestra `grupo-otra`. Si elige Cuernavaca u otra ciudad de la lista, esconde el campo y lo borra. También limpia el aviso rojo.
 
-No hay `finally`. No hay `async` ni `await`. La practica pide `new Promise`, then y catch.
+Las opciones del HTML, líneas 67 a 74, no llevan `value` salvo “Otra zona”. En las ciudades, el valor del select es el propio texto: “Temixco”, “Yautepec”. En la última, el value es `otra` y el texto visible es “Otra zona”. Por eso el JS compara con `'otra'` y, si no, usa el texto como nombre.
 
-| Si quitas | Que ve el usuario |
-|---|---|
-| `return new Promise` | `undefined.then` truena y los botones pueden quedar apagados |
-| `resolve` | se queda en Solicitando ubicacion |
-| `reject` del callback | el error de la API no llega a la pantalla |
-| then | hay datos y nadie los pinta |
-| catch | el fallo no abre el selector y no rehabilita botones |
-| el return despues de reject en las lineas 27 y 32 | despues de rechazar tambien llamaria a `getCurrentPosition` |
+**Submit del formulario.** Línea 263. El botón Confirmar es `type="submit"`. Sin `preventDefault`, el navegador recargaría la página y se perdería todo. `preventDefault` cancela esa recarga. Luego llama a `confirmarZona`.
 
----
+`confirmarZona`, líneas 180 a 203:
 
-## 10. Secuencia: error y selector
+1. Lee el select y el campo de texto.
+2. Si el select sigue en “Selecciona una zona” (value vacío), muestra “Selecciona una zona para continuar.” y sale.
+3. Si es `otra`, recorta espacios con `trim`. Si quedó vacío, “Escribe el nombre de la zona.” y sale. El máximo del input es 80 caracteres, puesto en el HTML.
+4. Si es una ciudad, el nombre es el value.
+5. Borra el aviso y llama a `mostrarZonaManual(nombre)`.
 
-El navegador entrega un codigo. El helper lo traduce y crea un `Error` nuevo. Desde ahi `app.js` solo ve `error.message`. El numero se pierde.
-
-```mermaid
-sequenceDiagram
-  autonumber
-  participant N as Navegador
-  participant H as Helper
-  participant T as Traductor
-  participant A as App
-  participant D as Pantalla
-  N->>H: callback de error con codigo
-  H->>T: traducirErrorGeolocalizacion
-  T-->>H: frase en espanol
-  H->>H: reject con un Error nuevo
-  H-->>A: catch
-  A->>D: estado de error y el mensaje
-  A->>D: abre el selector
-  A->>D: vuelve a habilitar los botones
-```
-
-| Codigo | Nombre | Frase exacta del helper, lineas 4, 6, 8 y 10 |
-|---|---|---|
-| 1 | permiso denegado en la API | Permiso de ubicación denegado. Puedes ingresar tu zona manualmente. |
-| 2 | posicion no disponible | No fue posible determinar tu ubicación (señal GPS o Wi-Fi no disponible). |
-| 3 | tiempo agotado | Se agotó el tiempo de espera intentando obtener las coordenadas. |
-| otro | — | Ocurrió un error inesperado al consultar la ubicación. |
-
-El contexto inseguro y la API ausente tambien rechazan, pero no pasan por el switch. Nacen en las lineas 26 y 31 y caen en el mismo catch.
-
-TIMEOUT son 8000 milisegundos. Los controla el navegador desde la llamada, no un reloj escrito en `app.js`. `enableHighAccuracy` en false no crea ni apaga un GPS. Si el proveedor no responde, llega el codigo 3 y abres el selector. No hay reintento automatico.
-
-Si la persona deja el dialogo sin responder, `solicitando` sigue en true hasta que el navegador llame a un callback. No hay boton para abortar esa espera. Es una limitacion real.
-
----
-
-## 11. Secuencia: zona manual
-
-El helper no abre el selector. Lo abre `app.js` por denied, por el catch, por Cancelar o por el boton `boton-manual`.
+Eso no guarda nada en disco. Al recargar, el HTML vuelve a esconder el formulario y el nombre desaparece. No hay `localStorage` ni `IndexedDB`.
 
 ```mermaid
 sequenceDiagram
@@ -395,170 +642,344 @@ sequenceDiagram
   actor U as Usuario
   participant A as App
   participant D as Pantalla
-  U->>A: elige una zona y confirma
-  alt no eligio nada
-    A->>D: aviso de seleccionar zona
-  else otra zona vacia
-    A->>D: aviso de escribir el nombre
-  else zona valida
-    A->>A: limpia coordenadas anteriores
-    A->>D: escribe el nombre
-    A->>D: frase de ubicacion manual
+  U->>A: confirma la zona
+  alt select vacio
+    A->>D: Selecciona una zona
+  else otra zona sin texto
+    A->>D: Escribe el nombre
+  else nombre valido
+    A->>A: sube el turno y limpia coordenadas
+    A->>D: escribe solo el nombre
   end
 ```
 
-`confirmarZona` esta en 180-203. Solo usa el valor del select o el texto recortado. No llama a `obtenerUbicacionActual`. `limpiarCoordenadas`, lineas 95-103, vacia latitud, longitud, precision y fecha para que una lectura vieja no parezca de la zona.
-
-`mostrarZonaManual` sube `turnoLectura`. Si el GPS responde despues, el then ve otro turno y no pinta esas coordenadas encima del nombre.
-
-La zona no se guarda. Al recargar, el HTML vuelve a ocultar el selector. No hay `localStorage`.
-
-Puedes abrir el selector sin pedir ubicacion: el boton de la linea 37 del HTML y el listener 245.
-
 ---
 
-## 12. Precision, 30 metros y tu lectura de 141
+## 12. Instalar la app, muy despacio
 
-`accuracy` es un radio en metros. Lo calcula el proveedor, no tu codigo. La especificacion lo asocia a un 95 por ciento de confianza. Tu helper solo redondea.
+Esta es la pregunta de la feria. El listener no “instala por sí solo”. Escucha un aviso del navegador y, más tarde, el clic abre el diálogo.
+
+La función es `prepararInstalacion`, líneas 269 a 306.
+
+### Qué hay antes de cualquier aviso
+
+```javascript
+var boton = document.getElementById('boton-instalar');
+var aviso = document.getElementById('aviso-ios');
+var eventoPendiente = null;
+```
+
+`boton` es el botón Instalar del HTML. Sigue oculto.
+
+`aviso` es el párrafo del iPhone. También oculto, salvo el if de abajo.
+
+`eventoPendiente` es una caja. Empieza vacía, `null`. No es un botón. Es la variable donde vas a guardar el aviso que mande Chrome.
+
+Las tres funciones de abajo nacen aquí dentro, así que las tres pueden ver esa caja. La primera la llena. La del clic la usa. La tercera la vacía. Eso se llama cierre, o closure: la variable sigue viva porque las funciones la recuerdan, aunque `prepararInstalacion` ya terminó.
+
+```javascript
+if (esIos() && !estaInstalada()) {
+  aviso.hidden = false;
+}
+```
+
+Si es iPhone o iPad, y la app no está abierta ya como icono, muestra el texto: “Para instalar en iPhone, pulsa el icono Compartir y selecciona Agregar a inicio.”
+
+En iPhone no existe el evento `beforeinstallprompt`. No hay botón Instalar que Chrome sepa abrir. El camino es manual. Por eso este if está aparte.
+
+### Listener 1. `beforeinstallprompt` — líneas 278 a 285
+
+```javascript
+window.addEventListener('beforeinstallprompt', function (evento) {
+  evento.preventDefault();
+  if (estaInstalada() || esIos()) {
+    return;
+  }
+  eventoPendiente = evento;
+  boton.hidden = false;
+});
+```
+
+`addEventListener` significa: “ventana, cuando ocurra este hecho, corre esta función”. El hecho se llama `beforeinstallprompt`. Lo dispara Chrome, no tu código, cuando la página ya cumple para instalarse: contexto seguro, manifest, service worker e iconos.
+
+El argumento `evento` es ese aviso. Trae métodos. Los que usa este archivo son `preventDefault` y, más tarde, `prompt` y `userChoice`.
+
+`preventDefault()` le dice a Chrome: no muestres tu barra automática. Quiero decidir yo cuándo sale el diálogo, con mi botón.
+
+Si ya está instalada, o si es iOS, sales. No guardas nada y no muestras el botón.
+
+Si no, guardas el aviso completo dentro de `eventoPendiente` y quitas `hidden` del botón. Ahora la persona ve **Instalar**.
+
+Guardar el evento es obligatorio. `prompt()` solo existe en ese objeto. Si no lo guardas, en el clic ya no tienes con qué abrir el diálogo. Y no llamas a `prompt()` aquí dentro: si lo llamas en este listener, el diálogo salta solo, sin el clic.
+
+### Listener 2. El clic del botón — líneas 287 a 299
+
+```javascript
+boton.addEventListener('click', function () {
+  if (!eventoPendiente) {
+    return;
+  }
+  eventoPendiente.prompt();
+  eventoPendiente.userChoice.then(function () {
+    eventoPendiente = null;
+    boton.hidden = true;
+  }).catch(function () {
+    eventoPendiente = null;
+    boton.hidden = true;
+  });
+});
+```
+
+La persona pulsa Instalar.
+
+Si la caja está vacía, sales. No hay diálogo que abrir.
+
+Si tiene el aviso, `prompt()` abre el diálogo nativo: instalar o cancelar. Ese cuadro lo pinta Chrome. Tú no lo dibujas.
+
+`userChoice` es una promesa. Se cumple cuando la persona cierra ese diálogo. El resultado puede traer `outcome` con `accepted` o `dismissed`. **Este código no lee `outcome`.** En el then y en el catch hace lo mismo: pone la caja en `null` y esconde el botón.
+
+Por qué vaciar la caja: ese evento se gasta al llamar a `prompt()`. No se puede reutilizar. Si lo dejaras guardado, un segundo clic intentaría usarlo otra vez.
+
+Si te preguntan “¿cómo sabes si aceptó?”, di la verdad: en este archivo no miro `outcome`. Escondo el botón en los dos casos. La señal de que sí se instaló es el tercer listener.
+
+### Listener 3. `appinstalled` — líneas 301 a 305
+
+```javascript
+window.addEventListener('appinstalled', function () {
+  eventoPendiente = null;
+  boton.hidden = true;
+  aviso.hidden = true;
+});
+```
+
+Chrome dispara `appinstalled` cuando la instalación ya quedó hecha. Aquí vacías la caja, escondes el botón y escondes el aviso de iPhone.
+
+Instalar la app no concede la ubicación. Después de instalar, Adjuntar sigue teniendo que consultar el permiso.
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant SO as Proveedor
-  participant H as Helper
+  participant N as Navegador
   participant A as App
-  participant D as Pantalla
-  SO->>H: accuracy en metros
-  H->>H: redondea
-  H->>A: precisionMetros
-  alt menor que 30
-    A->>D: texto de alta y clase alta
-  else 30 o mas
-    A->>D: texto aproximada y clase aproximada
-  end
+  actor U as Usuario
+  N->>A: beforeinstallprompt
+  A->>A: guarda el evento y muestra el boton
+  U->>A: clic Instalar
+  A->>N: prompt
+  N-->>U: dialogo de instalar
+  N->>A: appinstalled
+  A->>A: esconde el boton
 ```
 
-La condicion real es `if (metros < 30)` en `app.js` 79. 30 no entra. 141 no entra. Los dos son aproximados.
-
-| Entero ya redondeado | Resultado | Color en CSS |
-|---|---|---|
-| 5, 12, 29 | Precisión GPS Alta | verde `#3dcc84`, clase en la linea 217 |
-| 30, 141, 1000 | Ubicación Aproximada (Wi-Fi / IP) | amarillo `#e6b325`, clase en la linea 221 |
-
-29.6 se redondea a 30 y queda aproximada. 29.4 se redondea a 29 y queda alta. `toFixed(6)` solo escribe seis decimales en pantalla. No achica el circulo de 141 metros.
-
-La etiqueta no demuestra GPS, Wi-Fi ni IP. Eso esta escrito en `index.html` linea 54.
-
-Tu lectura de 141 m en la laptop es el ejemplo real. El circulo es casi cinco veces el limite de 30 m.
-
 ---
 
-## 13. Opciones del helper
+## 13. El Service Worker, el otro install
 
-Base del helper, lineas 16-20: alta precision true, timeout 8000, maximumAge 30000.
+`registrarServiceWorker`, líneas 308 a 315:
 
-`opcionesParaEsteEquipo`, `app.js` 30-35: si parece escritorio, manda solo alta precision en false. En telefono o iPad detectado manda un objeto vacio y se conserva true.
+```javascript
+function registrarServiceWorker() {
+  if (!('serviceWorker' in navigator)) {
+    return;
+  }
+  navigator.serviceWorker.register('./sw.js').catch(function () {
+    return null;
+  });
+}
+```
 
-Escritorio, objeto final:
+Si el navegador no sabe de service workers, no hace nada. Si sabe, registra `./sw.js`. La ruta es relativa para que sirva en GitHub Pages, dentro de una carpeta, y también en localhost.
 
-- alta precision: false
-- timeout: 8000 milisegundos
-- maximumAge: 30000 milisegundos
+`register` devuelve una promesa. Si falla, el catch devuelve null y se traga el error. La página de ubicación sigue funcionando. Solo se queda sin modo offline.
 
-`Object.assign` copia la base y la ultima fuente pisa las propiedades repetidas. Por eso false gana y 8000 y 30000 se quedan.
+El archivo `sw.js` corre en otro hilo. No ve los botones. No puede hacer `document.getElementById`. El navegador lo despierta para tres hechos y puede volver a dormirlo.
 
-`maximumAge` permite reutilizar una lectura del navegador de hasta 30 segundos. No es la cache `geoview-v1`. Esa guarda archivos.
+### `install` — líneas 15 a 23 de `sw.js`
 
-Detectar escritorio no prueba que no haya GPS. Detectar telefono no prueba que si haya.
+```javascript
+self.addEventListener('install', function (evento) {
+  evento.waitUntil(
+    caches.open(nombreCache).then(function (cache) {
+      return cache.addAll(archivos);
+    }).then(function () {
+      return self.skipWaiting();
+    })
+  );
+});
+```
 
----
+Este `install` no es el botón. Es: “el worker nuevo se está instalando”.
 
-## 14. Service Worker en una secuencia
+`nombreCache` es `'geoview-v1'`.
+
+`archivos` es la lista: la raíz, `index.html`, `styles.css`, `geo-helper.js`, `app.js`, `manifest.json` y los tres PNG.
+
+`waitUntil` le pide al navegador que no lo considere instalado hasta que esa promesa termine. `caches.open` abre (o crea) la caché. `addAll` pide esos archivos a la red y los guarda. Si uno falla, `addAll` completo falla.
+
+`skipWaiting` hace que este worker nuevo no se quede esperando a que cierres todas las pestañas viejas.
+
+### `activate` — líneas 25 a 38
+
+Lista los nombres de cachés. Si un nombre empieza por `geoview-` y no es `geoview-v1`, lo borra. Así una versión vieja no se queda ocupando espacio. `clients.claim` hace que las páginas ya abiertas pasen a este worker sin esperar otra recarga.
+
+### `fetch` — líneas 40 a 62
+
+Cada vez que la página pide un archivo, el navegador puede despertar al worker y darle el evento `fetch`.
+
+1. Si el método no es GET, sale y deja que el navegador siga normal. Un POST no se cachea aquí. Esta app no hace POST.
+2. Si la dirección es de otro sitio (otro origen), sale. No intercepta mapas ni CDNs. Esta app no los usa.
+3. `caches.match` busca una copia guardada de esa petición.
+4. Si existe, la devuelve. Ni siquiera mira la red. Por eso se llama cache-first.
+5. Si no existe, `fetch` la pide a la red y esa respuesta se le entrega a la página. Esta estrategia no la vuelve a guardar. La lista se llenó en el install.
+6. Si esa petición de red falla y la petición era una navegación (la persona escribió la dirección o recargó), intenta devolver `index.html` desde la caché.
+7. Si era otro archivo y no hay red ni copia, responde con estado 504 y texto “Sin conexión”.
+
+Sin red, después de una visita en la que el install sí pudo guardar los archivos, la pantalla abre y el selector de zonas funciona. Una lectura nueva de GPS no sale de la caché. Sale del aparato, y el aparato puede seguir teniendo ubicación aunque no haya Wi-Fi.
+
+`maximumAge: 30000` y `geoview-v1` se dicen “caché” las dos y no son la misma. La primera es “reutiliza una coordenada de hace menos de 30 segundos”. La segunda es “reutiliza los archivos de la página”.
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant A as App
   participant N as Navegador
   participant SW as Worker
   participant C as Cache
-  A->>N: registra el worker
-  N->>SW: dispara install
-  SW->>C: abre geoview-v1 y guarda los archivos
-  N->>SW: dispara activate
-  SW->>C: borra caches geoview viejas
-  N->>SW: una peticion GET
-  SW->>C: busca el archivo
-  alt esta guardado
-    C-->>N: lo devuelve
-  else no esta y hay red
-    SW->>N: lo pide a la red
-  else no esta y no hay red
-    SW-->>N: la pagina principal o un fallo
+  participant Red as Red
+  N->>SW: pide un archivo GET
+  SW->>C: busca copia
+  alt hay copia
+    C-->>N: archivo guardado
+  else no hay copia y hay red
+    SW->>Red: fetch
+    Red-->>N: archivo de la red
+  else no hay copia ni red y es la pagina
+    SW->>C: busca index
+  else no hay copia ni red
+    SW-->>N: respuesta 504
   end
 ```
 
-El worker no recibe el clic, no tiene el DOM y no llama a geolocation. La lista de `sw.js` incluye el helper, lineas 3-13. Si faltara, la pagina podria abrir y fallar al pedir la ubicacion.
+---
 
-Offline despues de una visita con red: la interfaz y el selector pueden funcionar. Una lectura nueva depende del proveedor, no de la cache.
+## 14. El manifest
 
-Instalar la app no concede el permiso de ubicacion. En Android, Chrome puede disparar `beforeinstallprompt` y tu guardas el evento para el boton Instalar, `app.js` 278-290. En iPhone, `esIos` muestra el aviso de Compartir y no depende de ese evento.
+`manifest.json` es la ficha que lee Chrome.
+
+- `name` y `short_name`: GeoView. El corto cabe bajo el icono.
+- `start_url` y `scope`: `./` La app arranca en esta carpeta y no se sale de ella.
+- `display`: `standalone`. Al abrirla desde el icono, se ve sin la barra de direcciones. Eso es lo que `estaInstalada` detecta con `display-mode: standalone`.
+- `background_color` y `theme_color`: `#0c1929`. El theme-color también está en el HTML, línea 6, para la barra del navegador.
+- Iconos 192 y 512, `purpose: any`. El de 180 de Apple no está en el manifest. Está solo en el HTML, línea 14, porque iOS lo busca ahí.
+
+El manifest no pide permiso de ubicación. No tiene código.
 
 ---
 
-## 15. Guion de 5 minutos
+## 15. El CSS que sí te pueden preguntar
 
-| Tiempo | Que abres | Que dices |
+Casi todo es presentación. Lo que cambia el comportamiento está ligado a lo que el JS enciende.
+
+- Línea 1: `[hidden]` no se ve, con `!important`, para que ninguna otra regla lo vuelva a mostrar por error.
+- Líneas 217 y 221: verde de precisión alta, amarillo de aproximada.
+- Línea 225: azul del indicador manual.
+- Líneas 267 a 290: el color del título según `data-estado`.
+
+El JS no pone colores en línea. Pone una clave o una clase. El CSS decide el color.
+
+---
+
+## 16. Seis recorridos, de principio a fin
+
+### A. Permiso ya concedido y el GPS contesta
+
+1. Clic Adjuntar.
+2. Helper hace `query`. Vuelve `granted`.
+3. `pedirUbicacion`. Pantalla: Solicitando ubicación.
+4. Helper llama a `getCurrentPosition`. En escritorio, alta precisión va en false.
+5. Callback de éxito. `resolve` con el objeto.
+6. `mostrarLectura`. Si los metros redondeados son 12, título verde “Ubicación obtenida” y texto “Precisión GPS Alta”. Si son 141, título amarillo y “Ubicación Aproximada (Wi-Fi / IP)”.
+
+### B. Primera vez, la persona acepta
+
+1. Clic Adjuntar. `query` devuelve `prompt`.
+2. Se ve tu tarjeta. El diálogo de Chrome no ha salido.
+3. Clic Compartir. Recién aquí `getCurrentPosition`.
+4. Chrome muestra Permitir o Bloquear. La persona pulsa Permitir.
+5. Igual que el final del recorrido A.
+
+### C. Primera vez, la persona bloquea
+
+1. Igual hasta Compartir.
+2. Pulsa Bloquear.
+3. Callback de error, código 1.
+4. Catch: frase del código 1 y se abre el selector.
+5. Puede elegir Temixco. Se borra cualquier coordenada. Queda solo el nombre.
+
+### D. Ya estaba bloqueado antes de entrar
+
+1. Clic Adjuntar. `query` devuelve `denied`.
+2. `mostrarPermisoDenegado`.
+3. No hay llamada a `getCurrentPosition`. No sale el diálogo.
+4. Estado rojo y selector abierto.
+
+### E. Se agota el tiempo
+
+1. Se pidió la lectura.
+2. Pasan 8 segundos sin punto.
+3. Código 3. Misma puerta del catch. Selector abierto.
+4. No hay un segundo intento solo.
+
+### F. Instalar en Chrome de computadora o Android
+
+1. Al cargar, el botón Instalar no se ve.
+2. Chrome manda `beforeinstallprompt`.
+3. El listener guarda el evento y muestra el botón.
+4. Clic. `prompt()` abre el diálogo.
+5. Si la instalación termina, `appinstalled` esconde el botón.
+6. La ubicación sigue sin pedirse hasta Adjuntar.
+
+---
+
+## 17. Preguntas cortas, con la línea
+
+| Pregunta | Respuesta | Dónde lo señalo |
 |---|---|---|
-| 0:00 | la pantalla en Ubicacion no solicitada | GeoView adjunta una ubicacion o una zona. Al abrir no pido el GPS. |
-| 0:30 | helper 52-60 | Esta funcion solo lee granted, denied o prompt. No toca el HTML. |
-| 1:10 | `app.js` 225 y la tarjeta | El primer clic informa. Eso no es el dialogo del navegador. |
-| 1:50 | helper 24 y 35, luego `app.js` 162 | getCurrentPosition no devuelve la coordenada. Yo creo la promesa y resolve cuando llega el callback. El then pinta la tarjeta. |
-| 2:40 | `app.js` 79 | Menor que 30 es la etiqueta alta. 30 y mi lectura de 141 son aproximadas. No se la fuente. |
-| 3:20 | helper 1-12 y catch 169 | El navegador me da un codigo. Lo traduzco, reject, y el catch abre el selector. Si ya estaba denied, ni llamo a la API. |
-| 4:00 | `confirmarZona` y `limpiarCoordenadas` | Una zona es un nombre. Borro coordenadas viejas. Funciona sin red. |
-| 4:30 | `opcionesParaEsteEquipo` y `sw.js` linea 6 | En escritorio no fuerzo alta precision. El worker guarda el helper. No calcula el punto. |
-
-Si te cortan: di quien envia, quien recibe y que devuelve. Luego senala la linea.
+| ¿Al abrir pides el GPS? | No. Solo escribo el estado y dejo los clics listos. | `app.js` 317 a 325 |
+| ¿Quién recibe Adjuntar? | El listener de `prepararUbicacion`. | 206 |
+| ¿Ese clic ya llama a getCurrentPosition? | No. Llama a `consultarEstadoPermisoGeo`. | 212 y helper 57 |
+| ¿Qué devuelve esa consulta? | La palabra granted, denied o prompt. | helper 58 |
+| ¿Qué es prompt? | Aún no hay decisión. Muestro mi tarjeta. | `app.js` 225 |
+| ¿Quién muestra el diálogo de Chrome de la ubicación? | El navegador, cuando corre getCurrentPosition. | helper 35 |
+| ¿Qué devuelve getCurrentPosition? | Vacío. El punto llega por el callback. | helper 35 a 42 |
+| ¿Qué devuelve obtenerUbicacionActual? | Una promesa. | helper 24 |
+| ¿Quién llama a resolve? | El callback de éxito. | helper 37 |
+| ¿Quién recibe el objeto? | El then, parámetro `datos`. | `app.js` 162 |
+| ¿Quién escribe la latitud? | `mostrarLectura`. | 111 |
+| ¿Por qué 141 es aproximada? | Porque la condición es menor que 30. | 79 |
+| ¿La etiqueta prueba que usó GPS? | No. Solo clasifica el radio. El HTML lo dice. | HTML 54 |
+| ¿Denied y código 1 son iguales? | Los dos acaban en el selector. Denied no llama a la API. El código 1 sí, después de Compartir. | 136 y helper 4 |
+| ¿Quién abre el selector? | `app.js`. El helper no conoce el HTML. | 49 y 176 |
+| ¿La zona tiene coordenadas? | No. Se borran. | 95 y 125 |
+| ¿Se guarda la zona al recargar? | No. | no hay localStorage |
+| ¿Para qué es el turno? | Para ignorar un GPS que contesta después de confirmar la zona. | 122, 163 |
+| ¿Para qué es solicitando? | Para no lanzar dos lecturas a la vez. | 1, 148, 209 |
+| ¿Qué hace preventDefault del formulario? | Evita que Confirmar recargue la página. | 264 |
+| ¿Qué hace preventDefault de beforeinstallprompt? | Evita la barra automática de Chrome. | 279 |
+| ¿Qué guardas en eventoPendiente? | El evento que mandó Chrome, para poder llamar a prompt en el clic. | 283 |
+| ¿Lees si aceptó instalar? | No leo outcome. Escondo el botón igual. appinstalled confirma que sí quedó instalada. | 292 y 301 |
+| ¿iPhone tiene ese evento? | No. Muestro el texto de Compartir y Agregar a inicio. | 274 |
+| ¿Instalar concede el GPS? | No. | son permisos distintos |
+| ¿Qué install es el de sw.js? | El que abre la caché geoview-v1 y guarda los archivos. | `sw.js` 15 |
+| ¿El worker calcula la ubicación? | No. | no hay geolocation en `sw.js` |
+| ¿Qué es cache-first? | Si el archivo está guardado, lo devuelvo. Si no, lo pido a la red. | `sw.js` 50 |
+| ¿maximumAge y geoview-v1? | 30 segundos de una lectura vieja del navegador. geoview-v1 es la caché de archivos. | helper 19 y `sw.js` 1 |
+| ¿Hay async await? | No. | new Promise, then y catch |
+| ¿Hay watchPosition? | No. | una sola llamada a getCurrentPosition |
 
 ---
 
-## 16. Demo con las manos
+## 18. El párrafo que puedes decir de memoria
 
-1. En la carpeta: `python -m http.server 8000`. Abre `http://localhost:8000`. No uses el archivo directo.
-2. F12, consola:
+Adjuntar no pide el GPS. Le pregunto al navegador si el permiso está granted, denied o prompt. Si es prompt, muestro mi tarjeta y espero el clic de Compartir. Ese clic entra a `pedirUbicacion`, el helper crea una promesa y registra `getCurrentPosition`. Esa función no me devuelve la coordenada: el navegador llama después al callback, el callback hace resolve, y el then pinta latitud, longitud, metros y fecha. Menos de 30 es alta. 30 y 141 son aproximadas. Si falla, traduzco el código y el catch abre la zona. El helper no toca el HTML.
 
-```javascript
-navigator.permissions.query({ name: 'geolocation' })
-  .then(function (resultado) { console.log(resultado.state); })
-```
-
-Debes ver granted, denied o prompt. Sin coordenadas.
-
-3. Si quieres el aviso: candado, restablece Ubicacion, recarga. Primer clic: tarjeta. Segundo clic, Compartir: dialogo del sistema. Senala la linea 35 en ese momento.
-4. Con una lectura real, senala latitud, longitud, metros, fecha y color. Si sale 141, di que no es menor que 30.
-5. Seleccionar zona manualmente, elige una, Confirmar. No debe haber latitud.
-6. F12, Application, Service Workers y Cache Storage. Busca `geoview-v1` y el archivo del helper.
-
-No digas que probaste un iPhone si no lo hiciste. La lectura de 141 m si es tuya.
-
----
-
-## 17. Funciones para localizar en 10 segundos
-
-| Funcion | Archivo | Linea | Una frase |
-|---|---|---|---|
-| `consultarEstadoPermisoGeo` | helper | 52 | Lee el permiso |
-| `obtenerUbicacionActual` | helper | 14 | Crea la promesa y llama a la API |
-| `traducirErrorGeolocalizacion` | helper | 1 | Codigo a espanol |
-| `pedirUbicacion` | `app.js` | 146 | Unica llamada de lectura |
-| `mostrarLectura` | `app.js` | 105 | Pinta coordenadas |
-| `clasificarPrecision` | `app.js` | 78 | Umbral de 30 |
-| `mostrarSelectorManual` | `app.js` | 49 | Plan B |
-| `mostrarPermisoDenegado` | `app.js` | 136 | Denied sin llamar a la API |
-| `confirmarZona` | `app.js` | 180 | Nombre sin GPS |
-| `opcionesParaEsteEquipo` | `app.js` | 30 | true o false de alta precision |
-
-Repaso de un minuto, en voz alta:
-
-El clic de Adjuntar lo recibe `app.js` y llama a `consultarEstadoPermisoGeo`. Si es prompt, muestro la tarjeta y espero Compartir. Ese segundo clic entra a `obtenerUbicacionActual`. El helper crea una promesa y registra `getCurrentPosition`. El navegador ejecuta el callback. Si hay posicion, resolve lleva latitud, longitud, precision redondeada y timestamp. `mostrarLectura` pinta y clasifica: menor que 30 es alta; 30 y 141 son aproximadas. Si hay error, traduzco el codigo, reject, y el catch abre el selector. El helper no toca el DOM. El Service Worker solo guarda los archivos.
+Instalar es otra historia. Chrome me manda `beforeinstallprompt`, yo guardo ese evento y enseño el botón. El clic llama a `prompt()` y sale el diálogo. `appinstalled` esconde el botón. El `install` de `sw.js` es distinto: guarda los archivos en `geoview-v1`.
